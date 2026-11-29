@@ -102,13 +102,17 @@ def build(log=print):
  for scene in specials:
   if scene not in scene_map:scene_map[scene]=('剧情','活动与特殊剧情',90000);provenance[scene]='游戏特殊剧情入口'
  # Native narrative records without a published chapter link retain their scene identity.
- base=p.rows();items=[];consumed=set();unlinked=[];voice_links=p.load(p.DATA/'story-voice-links.json',{})
+ base=p.rows();items=[];consumed=set();unlinked=[];voice_links=p.load(p.DATA/'story-voice-links.json',{});source_links=p.load(p.DATA/'story-source-links.json',{})
  for r in base:
   scene=r['scene'];tab,category,rank=scene_map.get(scene,('剧情','补充剧情片段',95000))
   if scene not in scene_map:unlinked.append(scene)
   r.update(tab=tab,chapter=category,rank=rank,sample_key=voice_links.get(r['key'],r['key']),display_key=voice_links.get(r['key'],r['key']),role_name=role_label(r['speaker']),source_type='剧情',classification_source=provenance.get(scene,'原生StoryData及场景语音字段；未提供章节关联'))
+  source=source_links.get(r['key'],{})
+  if source.get('status')=='resolved':r['source_sample_key']=source['sample']
+  elif source.get('status')=='composite':r.update(source_event=source['event'],source_samples=source['samples'])
   items.append(r)
-  if r['asset']:consumed.add((str(Path(r['asset'])).lower(),r['sample_key']))
+  if r['asset']:
+   for sample in r.get('source_samples',[r.get('source_sample_key',r['sample_key'])]):consumed.add((str(Path(r['asset'])).lower(),sample))
  # Read zero-association voice text by exact ID. Never strip suffixes to guess a partial clip's text.
  textmap=collections.defaultdict(list);announcers={};personalities={}
  for f in cn.glob('Announcer*.json'):
@@ -137,6 +141,9 @@ def build(log=print):
   for sample_index,sample in enumerate(entry['keys']):
    if (str(Path(asset)).lower(),sample) in consumed:continue
    choices=textmap.get(sample,[]);unique={(x['text'],x['speaker']):x for x in choices}
+   if len(unique)>1 and len({(x['text'],x['transcript']) for x in choices})==1:
+    canonical=[x for x in choices if x['speaker'].rsplit('::',1)[-1] in sample.split('_')]
+    if len(canonical)==1:unique={(canonical[0]['text'],canonical[0]['speaker']):canonical[0]}
    if len(unique)==1:
     m=next(iter(unique.values()));category=m['category'];label=m['role_name'];speaker=m['speaker'];text=m['text'];transcript=m['transcript'];evidence=m['text_file']
    else:
@@ -156,6 +163,28 @@ def build(log=print):
    if sample_counts[sample]>1:key+='-'+str(sample_index)
    items.append(dict(key=key,display_key=sample,sample_key=sample,sample_index=sample_index,scene=Path(asset).stem,asset=asset,speaker=speaker,role_name=label,text=text,transcript=transcript,tab='其他',chapter=category,rank=120000,source_type=category,classification_source=evidence))
    leftovers[category]+=1
+ # Several distinct samples can share a name inside one bank. The playable
+ # unit is the complete event; keep individual source variants for audition.
+ groups=collections.defaultdict(list)
+ for r in items:
+  if r.get('asset') and r.get('source_type')!='剧情':groups[(r['asset'],r['sample_key'])].append(r)
+ duplicates=[group for group in groups.values() if len(group)>1 and len({r['text'] for r in group})==1]
+ if duplicates:
+  from studio_event_owners import owners
+  from studio_event_sources import resolve
+  paths=owners([group[0]['asset'] for group in duplicates]);requests=[];candidates={}
+  for group in duplicates:
+   r=group[0];bank=Path(r['asset']).with_name(Path(r['asset']).name.replace('.assets.bank','.bank'));event='event:/Voice/'+r['sample_key']
+   if event not in paths.get(str(bank),[]):continue
+   scene=bank.stem;requests.append(dict(scene=scene,voice=r['sample_key'],event=event));candidates[(scene,r['sample_key'])]=group
+  resolved=resolve(g,p.DATA,banks,requests,log) if requests else {}
+  for (scene,voice),group in candidates.items():
+   source=resolved.get(scene+'|'+voice,{})
+   if source.get('status')!='composite':continue
+   row=dict(group[0]);row.pop('sample_index',None)
+   row.update(key='event-'+hashlib.sha256((scene+'|'+voice).encode()).hexdigest()[:20],scene=scene,source_event=source['event'],source_samples=source['samples'])
+   for component in group:component['playback_key']=row['key']
+   items.append(row)
  # Persist library atomically as a separate catalog; the story database remains intact.
  items.sort(key=lambda r:(r['tab']!='剧情',r['rank'],r['chapter'],r['scene']))
  target=p.DATA/'audio-library.json';temp=target.with_suffix('.tmp');temp.write_text(json.dumps(items,ensure_ascii=False),encoding='utf8');temp.replace(target)
@@ -164,4 +193,8 @@ def build(log=print):
  log('分类完成：'+str(len(items))+' 条本地音频与剧情台词')
  return report
 
-def rows():return [r for r in p.load(p.DATA/'audio-library.json',[]) if isinstance(r.get('text'),str) and r['text'].strip()]
+def is_episode_heading(text):
+ # Untranslated editor headings are present in some localized StoryData files.
+ return bool(re.fullmatch(r'\s*S\d+(?:_\d+)+\s+에피소드\s*',text))
+
+def rows():return [r for r in p.load(p.DATA/'audio-library.json',[]) if isinstance(r.get('text'),str) and r['text'].strip() and not is_episode_heading(r['text'])]

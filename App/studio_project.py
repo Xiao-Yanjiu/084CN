@@ -1,8 +1,8 @@
-﻿"""Chapter Studio service. No character weights; exact native source identities."""
+"""Chapter Studio service. No character weights; exact native source identities."""
 import json,re,sys,os,hashlib,subprocess,threading,wave,time
 from contextlib import contextmanager
 from pathlib import Path
-from studio_core import ROOT,DATA,GAME,db,soundbank
+from studio_core import ROOT,DATA,GAME,db,soundbank,soundbanks
 OUTPUT=ROOT.parent/'ChineseAudio'
 CACHE=DATA/'source-cache'
 LOCK=threading.Lock()
@@ -47,13 +47,19 @@ def refresh_native(log):
  import UnityPy
  UnityPy.config.FALLBACK_UNITY_VERSION='6000.3.12f1'
  cat=catalog();raw=cat.read_bytes()
- signature=hashlib.sha256(raw).hexdigest()
+ fallback_path=Path(__file__).resolve().parent/'story-scene-fallbacks.json'
+ fallback_raw=fallback_path.read_bytes() if fallback_path.is_file() else b'{}'
+ native_hash=hashlib.sha256(raw+fallback_raw)
+ for scene in sorted(json.loads(fallback_raw)):
+  script=game()/'Assets/Resources_moved/Localize/kr/StoryData'/('KR_'+scene+'.json')
+  native_hash.update(script.read_bytes() if script.is_file() else b'missing')
+ signature=native_hash.hexdigest()
  target=DATA/'live-native.json';old=load(target,{})
  cache=Path.home()/'AppData/LocalLow/Unity/ProjectMoon_LimbusCompany'
  by={p.parent.name:p for p in cache.glob('*/*/__data')}
- relevant=sorted(set(b.decode() for b in re.findall(rb'[A-Za-z0-9_\-]+_[0-9a-f]{32}[.]bundle',raw) if b.startswith(b'static_') or b'storyeffect' in b.lower()))
+ relevant=sorted(set(b.decode() for b in re.findall(rb'[A-Za-z0-9_\-]+_[0-9a-f]{32}[.]bundle',raw) if b.startswith(b'static_') or b'storyeffect' in b.lower() or b'story_effect' in b.lower()))
  cache_signature=[(n,str(by.get(n[-39:-7],''))) for n in relevant]
- if old.get('schema')==3 and old.get('signature')==signature and old.get('cache_signature')==[list(x) for x in cache_signature]:return old
+ if old.get('schema')==4 and old.get('signature')==signature and old.get('cache_signature')==[list(x) for x in cache_signature]:return old
  effects={};chapters={};missing=[];static={}
  for n in relevant:
   p=by.get(n[-39:-7])
@@ -71,8 +77,14 @@ def refresh_native(log):
    elif isinstance(j.get('dataList'),list):
     if d.m_Name in effects and effects[d.m_Name]!=j:raise ValueError('原生场景索引存在冲突：'+d.m_Name)
     effects[d.m_Name]=j
+ for scene,fallback in json.loads(fallback_raw).items():
+  if scene in effects:continue
+  records=load(game()/'Assets/Resources_moved/Localize/kr/StoryData'/('KR_'+scene+'.json'),{}).get('dataList',[])
+  selected=[[r.get(k) for k in ['id','model','teller','content']] for r in records if r.get('id') in fallback['ids']]
+  digest=hashlib.sha256(json.dumps(selected,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+  if digest==fallback['korean_sha256']:effects[scene]={'dataList':fallback['dataList']}
  (DATA/'native-static.json').write_text(json.dumps(static,ensure_ascii=False),encoding='utf8')
- result=dict(schema=3,signature=signature,cache_signature=cache_signature,effects=effects,chapters=chapters,missing=missing)
+ result=dict(schema=4,signature=signature,cache_signature=cache_signature,effects=effects,chapters=chapters,missing=missing)
  target.write_text(json.dumps(result,ensure_ascii=False),encoding='utf8');return result
 
 def scan(log=print):
@@ -103,26 +115,45 @@ def scan(log=print):
   updated={}
   for p in bankfolder.glob('*.assets.bank'):
    st=p.stat();sig=[st.st_size,st.st_mtime_ns];entry=cached.get(str(p),{})
-   if entry.get('stat')!=sig:
-    try:keys,_=soundbank(p);entry={'stat':sig,'keys':keys}
+   if entry.get('stat')!=sig or entry.get('schema')!=2:
+    try:
+     sections=soundbanks(p);entry={'schema':2,'stat':sig,'keys':[key for keys,_ in sections for key in keys],'sections':[len(keys) for keys,_ in sections]}
     except Exception as e:issues.append({'bank':str(p),'error':str(e)});continue
    updated[str(p)]=entry
    for k in entry['keys']:banks.setdefault(k,[]).append(str(p))
   (DATA/'bank-index.json').write_text(json.dumps(updated),encoding='utf8')
-  rows={};sources={};voice_links={};coverage=[]
-  with db() as c:unvoiced={r[0]:r[1] for r in c.execute("SELECT key,speaker FROM lines WHERE speaker IN ('__dante__','__narrator__')")}
+  # Resolve missing sample names through the game's event callback, once per bank version.
+  requests={}
+  from collections import Counter
+  duplicate_samples={key for entry in updated.values() for key,count in Counter(entry['keys']).items() if count>1}
+  for scene,effect in native['effects'].items():
+   translated={dialogue_id(x):x for x in load(cnroot/(scene+'.json'),{}).get('dataList',[])}
+   for item in effect.get('dataList',[]):
+    voice=item.get('voice','')
+    if voice and not voice.startswith('D_') and (voice not in banks or voice in duplicate_samples) and translated.get(dialogue_id(item),{}).get('content'):
+     requests[scene+'|'+voice]=dict(scene=scene,voice=voice)
+  from studio_event_sources import resolve
+  event_sources=resolve(g,DATA,updated,list(requests.values()),log) if requests else {}
+  rows={};sources={};voice_links={};source_links={};coverage=[];empty_events=[];missing_scene_metadata=[]
+  with db() as c:old_unvoiced={r['key']:dict(r) for r in c.execute("SELECT key,speaker,text FROM lines WHERE speaker IN ('__dante__','__narrator__')")}
+  unvoiced={key:row['speaker'] for key,row in old_unvoiced.items()}
   for kp in krroot.glob('KR_*.json'):
    scene=kp.stem[3:]
    if False:continue  # Personality stories are shown under the Other tab.
    ko=load(kp,{}).get('dataList',[])
    zhrows=load(cnroot/(scene+'.json'),{}).get('dataList',[])
    erows=native['effects'].get(scene,{}).get('dataList',[])
+   if zhrows and scene not in native['effects'] and (bankfolder/(scene+'.assets.bank')).is_file():
+    missing_scene_metadata.append(scene)
    # Positional identities only when both language arrays prove structural alignment.
    aligned=len(ko)==len(zhrows) and all(dialogue_id(a)==dialogue_id(b) and (a.get('model') or '')==(b.get('model') or '') for a,b in zip(ko,zhrows))
    if aligned:
-    ko=[dict(x,id=-(1000000+i)) if dialogue_id(x) is None else x for i,x in enumerate(ko)]
-    zhrows=[dict(x,id=-(1000000+i)) if dialogue_id(x) is None else x for i,x in enumerate(zhrows)]
-    if len(erows)==len(ko):erows=[dict(x,id=-(1000000+i)) if dialogue_id(x) is None and dialogue_id(ko[i])==-(1000000+i) else x for i,x in enumerate(erows)]
+    counts=Counter(dialogue_id(x) for x in ko)
+    effect_aligned=len(erows)==len(ko) and all(dialogue_id(a)==dialogue_id(b) for a,b in zip(ko,erows))
+    positions={i for i,x in enumerate(ko) if dialogue_id(x) is None or (effect_aligned and counts[dialogue_id(x)]>1)}
+    ko=[dict(x,id=-(1000000+i),_original_id=dialogue_id(x)) if i in positions else x for i,x in enumerate(ko)]
+    zhrows=[dict(x,id=-(1000000+i)) if i in positions else x for i,x in enumerate(zhrows)]
+    if len(erows)==len(ko):erows=[dict(x,id=-(1000000+i)) if i in positions and (effect_aligned or dialogue_id(x) is None) else x for i,x in enumerate(erows)]
    cn={dialogue_id(x):x for x in zhrows if dialogue_id(x) is not None}
    effects={dialogue_id(x):x for x in erows if dialogue_id(x) is not None}
    for item in ko:
@@ -132,8 +163,16 @@ def scan(log=print):
     elif not model and not item.get('teller'):unvoiced['unvoiced-'+scene+'-'+str(idx)]='__narrator__'
     if item.get('teller')=='단테' or '단테' in model or (not model and not item.get('teller')):
      voice=''
+    source_link=None
     if voice:
      key=voice;assets=sorted(set(banks.get(key,[])))
+     if not assets or voice in duplicate_samples:
+      resolved=event_sources.get(scene+'|'+voice,{})
+      if resolved.get('status')=='empty':
+       empty_events.append(dict(scene=scene,id=idx,voice=voice));continue
+      if resolved.get('status') in ('resolved','composite'):
+       assets=[resolved['asset']]
+       source_link=resolved
      if len(assets)!=1:
       # Prefer the actual scene's bank only when its embedded sample name matches exactly.
       exact=[a for a in assets if Path(a).name==scene+'.assets.bank']
@@ -147,17 +186,24 @@ def scan(log=print):
      prior=(unvoiced[key],) if key in unvoiced else None
      if not prior or prior[0] not in MALE:continue
      speaker=prior[0];asset=''
+     if item.get('_original_id') is not None:
+      original_key='unvoiced-'+scene+'-'+str(item['_original_id']);original=old_unvoiced.get(original_key,{})
+      if original.get('text')==zh['content'] and original.get('speaker')==speaker:key=original_key
     if zh.get('teller') and speaker.startswith('teller::'):names[speaker]=zh['teller']
     value=(key,scene,speaker,zh['content'],asset,item.get('content',''))
     if key in rows and rows[key] is None:continue
-    if key in rows and rows[key][2:4]!=value[2:4]:
+    if key in rows and rows[key][2:5]!=value[2:5]:
      key=key+'--'+hashlib.sha256((scene+'|'+str(idx)+'|'+str(speaker)+'|'+zh['content']).encode()).hexdigest()[:12]
      value=(key,scene,speaker,zh['content'],asset,item.get('content',''))
     if key in rows and rows[key] is None:continue
     rows[key]=value;sources[key]=(key,scene,idx)
     if voice:voice_links[key]=voice
+    if source_link:source_links[key]=source_link
+    else:source_links.pop(key,None)
     coverage.append(dict(key=key,scene=scene,id=idx,voice=voice))
   (DATA/'story-voice-links.json').write_text(json.dumps(voice_links,ensure_ascii=False),encoding='utf8')
+  source_target=DATA/'story-source-links.json';source_temp=source_target.with_suffix('.tmp')
+  source_temp.write_text(json.dumps(source_links,ensure_ascii=False),encoding='utf8');source_temp.replace(source_target)
   (DATA/'story-occurrences.json').write_text(json.dumps(coverage,ensure_ascii=False),encoding='utf8')
   (DATA/'native-speaker-names.json').write_text(json.dumps(names,ensure_ascii=False),encoding='utf8')
   valid=[v for v in rows.values() if v]
@@ -168,7 +214,7 @@ def scan(log=print):
    c.executemany('''INSERT INTO lines(key,scene,speaker,text,asset,transcript) VALUES(?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET scene=excluded.scene,speaker=excluded.speaker,text=excluded.text,asset=excluded.asset,transcript=excluded.transcript''',valid)
    c.executemany('INSERT OR REPLACE INTO native_sources VALUES(?,?,?)',[sources[v[0]] for v in valid])
    c.executemany('INSERT INTO chapter_available VALUES(?)',[(v[0],) for v in valid])
-  report={'lines':len(valid),'chapters':len(set(v[0] for v in chaptermap.values())),'unclassified':sum(v[1] not in chaptermap for v in valid),'issues':issues,'missing_bundles':native['missing'],'time':time.time()}
+  report={'lines':len(valid),'chapters':len(set(v[0] for v in chaptermap.values())),'unclassified':sum(v[1] not in chaptermap for v in valid),'issues':issues,'missing_bundles':native['missing'],'missing_scene_metadata':missing_scene_metadata,'empty_voice_events':empty_events,'resolved_event_sources':len(source_links),'time':time.time()}
   (DATA/'chapter-scan-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
   return report
 
@@ -181,20 +227,33 @@ def output(key):
 
 def source(row):
  if row['speaker'] in MALE:raise ValueError('但丁及旁白使用所选男声，无对应人声原句')
- sample=row.get('sample_key',row['key'])
- p=Path(row['asset']);st=p.stat();sig=hashlib.sha256((str(p)+str(st.st_size)+str(st.st_mtime_ns)+row['key']+str(row.get('sample_index',''))).encode()).hexdigest()
+ sample=row.get('source_sample_key',row.get('sample_key',row['key']))
+ p=Path(row['asset']);st=p.stat()
+ event_signature=''
+ if row.get('source_event'):
+  from studio_event_cache import signature
+  event_bank=p.with_name(row['scene']+'.bank');event_stat=event_bank.stat()
+  event_signature=json.dumps([signature(game()),str(event_bank),event_stat.st_size,event_stat.st_mtime_ns,row['source_event'],row['source_samples']],sort_keys=True)
+ source_identity=str(sample) if 'source_sample_key' in row else ''
+ sig=hashlib.sha256((str(p)+str(st.st_size)+str(st.st_mtime_ns)+row['key']+str(row.get('sample_index',''))+source_identity+event_signature).encode()).hexdigest()
  CACHE.mkdir(exist_ok=True);dest=CACHE/(sig+'.wav')
  if dest.exists():return dest
- keys,raw=soundbank(p)
- index=row.get('sample_index')
- if index is None:
-  if keys.count(sample)!=1:raise ValueError('游戏资源内找不到唯一同名语音，禁止替换为其他角色')
-  index=keys.index(sample)
- if not isinstance(index,int) or not 0<=index<len(keys) or keys[index]!=sample:raise ValueError('游戏音频资源已更新，请重新扫描后再试听或生成')
- scratch=CACHE/(sig+'.fsb');temp=CACHE/(sig+'.tmp.wav');scratch.write_bytes(raw)
+ scratch=CACHE/(sig+'.fsb');temp=CACHE/(sig+'.tmp.wav')
  try:
-  decoder=ROOT/'tools/vgmstream/vgmstream-cli.exe'
-  subprocess.run([str(decoder),'-i','-s',str(index+1),'-o',str(temp),str(scratch)],check=True,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+  if row.get('source_event'):
+   from studio_event_sources import render
+   render(game(),DATA,row,temp)
+  else:
+   sections=soundbanks(p);keys=[key for names,_ in sections for key in names];index=row.get('sample_index')
+   if index is None:
+    if keys.count(sample)!=1:raise ValueError('游戏资源内找不到唯一同名语音，禁止替换为其他角色')
+    index=keys.index(sample)
+   if not isinstance(index,int) or not 0<=index<len(keys) or keys[index]!=sample:raise ValueError('游戏音频资源已更新，请重新扫描后再试听或生成')
+   for names,raw in sections:
+    if index<len(names):break
+    index-=len(names)
+   scratch.write_bytes(raw);decoder=ROOT/'tools/vgmstream/vgmstream-cli.exe'
+   subprocess.run([str(decoder),'-i','-s',str(index+1),'-o',str(temp),str(scratch)],check=True,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
   with wave.open(str(temp),'rb') as w:
    if not w.getnframes():raise ValueError('解码原声为空')
   temp.replace(dest)

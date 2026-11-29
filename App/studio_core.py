@@ -47,9 +47,7 @@ def db():
     """)
     return con
 
-def soundbank(path):
-    raw = Path(path).read_bytes()
-    pos = raw.index(b'FSB5')
+def _soundbank_at(raw, pos):
     version, count, headers, names, audio = struct.unpack_from('<5I', raw, pos + 4)
     head = 60 if version == 1 else 64
     start = pos + head + headers
@@ -63,6 +61,28 @@ def soundbank(path):
         end = raw.index(b'\0', start + offset, start + names)
         keys.append(raw[start + offset:end].decode('utf-8', errors='replace'))
     return keys, raw[pos:start + names + audio]
+
+
+def soundbanks(path):
+    raw = Path(path).read_bytes()
+    position = 0
+    sections = []
+    while True:
+        position = raw.find(b'FSB5', position)
+        if position < 0:
+            break
+        keys, section = _soundbank_at(raw, position)
+        sections.append((keys, section))
+        position += len(section)
+    if not sections:
+        raise ValueError('No FSB5 audio section')
+    return sections
+
+
+def soundbank(path):
+    # Keep the original single-section interface for existing callers.
+    raw = Path(path).read_bytes()
+    return _soundbank_at(raw, raw.index(b'FSB5'))
 
 def scan(log):
     folder = GAME / 'Lang/LLC_zh-CN/StoryData'

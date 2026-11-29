@@ -1,0 +1,412 @@
+{
+  "E000X": {
+    "source": "https://github.com/PGGB/limbus-company-data/blob/main/Assets/Resources_moved/Story/Effect/E000X.json",
+    "ids": [
+      2,
+      6,
+      7,
+      11,
+      13,
+      15,
+      16,
+      20,
+      22,
+      24,
+      25,
+      27,
+      28,
+      30,
+      32,
+      34,
+      38,
+      39,
+      42,
+      45,
+      47,
+      49,
+      54,
+      56,
+      57,
+      58,
+      59,
+      60,
+      64,
+      65,
+      66,
+      70,
+      72,
+      73,
+      74,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      85
+    ],
+    "korean_sha256": "ed5bf17a45fde5e5562ae6e017937e3dc818bddb1b7326a7a00dd155cb332233",
+    "dataList": [
+      {
+        "id": 0,
+        "voice": ""
+      },
+      {
+        "id": 1,
+        "voice": ""
+      },
+      {
+        "id": 2,
+        "voice": "E000X-03"
+      },
+      {
+        "id": 3,
+        "voice": "D_Tok"
+      },
+      {
+        "id": 4,
+        "voice": ""
+      },
+      {
+        "id": 5,
+        "voice": ""
+      },
+      {
+        "id": 6,
+        "voice": "E000X-07"
+      },
+      {
+        "id": 7,
+        "voice": "E000X-08"
+      },
+      {
+        "id": 8,
+        "voice": ""
+      },
+      {
+        "id": 9,
+        "voice": ""
+      },
+      {
+        "id": 10,
+        "voice": "D_Normal"
+      },
+      {
+        "id": 11,
+        "voice": "E000X-12"
+      },
+      {
+        "id": 12,
+        "voice": "D_Normal"
+      },
+      {
+        "id": 13,
+        "voice": "E000X-14"
+      },
+      {
+        "id": 14,
+        "voice": "D_Click"
+      },
+      {
+        "id": 15,
+        "voice": "E000X-16"
+      },
+      {
+        "id": 16,
+        "voice": "E000X-17"
+      },
+      {
+        "id": 17,
+        "voice": ""
+      },
+      {
+        "id": 18,
+        "voice": "D_Hurt"
+      },
+      {
+        "id": 19,
+        "voice": ""
+      },
+      {
+        "id": 20,
+        "voice": "E000X-21"
+      },
+      {
+        "id": 21,
+        "voice": "D_Tick"
+      },
+      {
+        "id": 22,
+        "voice": "E000X-23"
+      },
+      {
+        "id": 23,
+        "voice": ""
+      },
+      {
+        "id": 24,
+        "voice": "E000X-25"
+      },
+      {
+        "id": 25,
+        "voice": "E000X-26"
+      },
+      {
+        "id": 26,
+        "voice": "D_Rewind2"
+      },
+      {
+        "id": 27,
+        "voice": "E000X-28"
+      },
+      {
+        "id": 28,
+        "voice": "E000X-29"
+      },
+      {
+        "id": 29,
+        "voice": "D_Tok"
+      },
+      {
+        "id": 30,
+        "voice": "E000X-31"
+      },
+      {
+        "id": 31,
+        "voice": "D_Normal"
+      },
+      {
+        "id": 32,
+        "voice": "E000X-33"
+      },
+      {
+        "id": 33,
+        "voice": ""
+      },
+      {
+        "id": 34,
+        "voice": "E000X-35"
+      },
+      {
+        "id": 35,
+        "voice": ""
+      },
+      {
+        "id": 36,
+        "voice": ""
+      },
+      {
+        "id": 37,
+        "voice": "D_Wick"
+      },
+      {
+        "id": 38,
+        "voice": "E000X-39"
+      },
+      {
+        "id": 39,
+        "voice": "E000X-40"
+      },
+      {
+        "id": 40,
+        "voice": ""
+      },
+      {
+        "id": 41,
+        "voice": "D_Rewind2"
+      },
+      {
+        "id": 42,
+        "voice": "E000X-43"
+      },
+      {
+        "id": 43,
+        "voice": ""
+      },
+      {
+        "id": 44,
+        "voice": "D_Tok"
+      },
+      {
+        "id": 45,
+        "voice": "E000X-47"
+      },
+      {
+        "id": 46,
+        "voice": ""
+      },
+      {
+        "id": 47,
+        "voice": "E000X-49"
+      },
+      {
+        "id": 48,
+        "voice": "D_Hurt"
+      },
+      {
+        "id": 49,
+        "voice": "E000X-51"
+      },
+      {
+        "id": 50,
+        "voice": ""
+      },
+      {
+        "id": 51,
+        "voice": "D_Click"
+      },
+      {
+        "id": 52,
+        "voice": ""
+      },
+      {
+        "id": 53,
+        "voice": "D_Rewind2"
+      },
+      {
+        "id": 54,
+        "voice": "E000X-56"
+      },
+      {
+        "id": 55,
+        "voice": "D_Gong"
+      },
+      {
+        "id": 56,
+        "voice": "E000X-58"
+      },
+      {
+        "id": 57,
+        "voice": "E000X-59"
+      },
+      {
+        "id": 58,
+        "voice": "E000X-60"
+      },
+      {
+        "id": 59,
+        "voice": "E000X-61"
+      },
+      {
+        "id": 60,
+        "voice": "E000X-62"
+      },
+      {
+        "id": 61,
+        "voice": ""
+      },
+      {
+        "id": 62,
+        "voice": ""
+      },
+      {
+        "id": 63,
+        "voice": "D_Rewind2"
+      },
+      {
+        "id": 64,
+        "voice": "E000X-66"
+      },
+      {
+        "id": 65,
+        "voice": "E000X-67"
+      },
+      {
+        "id": 66,
+        "voice": "E000X-68"
+      },
+      {
+        "id": 67,
+        "voice": "D_Angry"
+      },
+      {
+        "id": 68,
+        "voice": ""
+      },
+      {
+        "id": 69,
+        "voice": "D_Click"
+      },
+      {
+        "id": 70,
+        "voice": "E000X-72"
+      },
+      {
+        "id": 71,
+        "voice": "D_Angry"
+      },
+      {
+        "id": 72,
+        "voice": "E000X-74"
+      },
+      {
+        "id": 73,
+        "voice": "E000X-75"
+      },
+      {
+        "id": 74,
+        "voice": "E000X-76"
+      },
+      {
+        "id": 75,
+        "voice": ""
+      },
+      {
+        "id": 76,
+        "voice": "D_Normal"
+      },
+      {
+        "id": 77,
+        "voice": "E000X-79"
+      },
+      {
+        "id": 78,
+        "voice": "E000X-80"
+      },
+      {
+        "id": 79,
+        "voice": "E000X-81"
+      },
+      {
+        "id": 80,
+        "voice": "E000X-82"
+      },
+      {
+        "id": 81,
+        "voice": "E000X-83_1"
+      },
+      {
+        "id": 82,
+        "voice": "E000X-83_2"
+      },
+      {
+        "id": 83,
+        "voice": ""
+      },
+      {
+        "id": 84,
+        "voice": ""
+      },
+      {
+        "id": 85,
+        "voice": "E000X-86"
+      },
+      {
+        "id": 86,
+        "voice": ""
+      },
+      {
+        "id": 87,
+        "voice": ""
+      },
+      {
+        "id": 88,
+        "voice": ""
+      },
+      {
+        "id": 89,
+        "voice": ""
+      }
+    ]
+  }
+}

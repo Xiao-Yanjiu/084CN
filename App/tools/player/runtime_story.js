@@ -15,7 +15,12 @@ function addStoryIdentity(key,row){
 }
 function installStory(){
  const m=Process.getModuleByName('GameAssembly.dll');
- const call=(n,r,a)=>new NativeFunction(m.getExportByName(storyApiNames[n]||n),r,a,{scheduling:'exclusive'});
+ const exports=new Map(m.enumerateExports().filter(e=>e.type==='function').map(e=>[e.name,e.address]));
+ const required=['il2cpp_domain_get','il2cpp_thread_attach','il2cpp_domain_get_assemblies','il2cpp_assembly_get_image','il2cpp_image_get_name','il2cpp_class_from_name','il2cpp_class_get_method_from_name','il2cpp_class_get_field_from_name','il2cpp_field_get_offset','il2cpp_string_length','il2cpp_string_chars'];
+ const resolved=new Map(required.map(n=>[n,exports.get(n)||exports.get(storyApiNames[n])]));
+ const missing=required.filter(n=>!resolved.get(n));
+ if(missing.length)throw Error('当前游戏缺少可验证的剧情接口：'+missing.join(', '));
+ const call=(n,r,a)=>new NativeFunction(resolved.get(n),r,a,{scheduling:'exclusive'});
  const domain=call('il2cpp_domain_get','pointer',[]),attach=call('il2cpp_thread_attach','pointer',['pointer']);
  const assemblies=call('il2cpp_domain_get_assemblies','pointer',['pointer','pointer']),image=call('il2cpp_assembly_get_image','pointer',['pointer']),imageName=call('il2cpp_image_get_name','pointer',['pointer']);
  const klass=call('il2cpp_class_from_name','pointer',['pointer','pointer','pointer']),method=call('il2cpp_class_get_method_from_name','pointer',['pointer','pointer','int']);
@@ -62,11 +67,12 @@ function installStory(){
   const started=Date.now();
   const model=str(p.add(fields.Model).readPointer()),teller=str(p.add(fields.Teller).readPointer());
   const currentVoice=str(p.add(fields.Voice).readPointer());
-  if(model!=='단테'&&teller!=='단테'&&(model||teller)&&!storyConflictVoices.has(currentVoice)){
+  const isDante=/^(?:프롤로그)?단테\d*$/.test(model)||/^(?:프롤로그)?단테\d*$/.test(teller);
+  if(!isDante&&(model||teller)&&!storyConflictVoices.has(currentVoice)){
    storySelectedVoice=null;cancelAutoResume();const generation=++storyGeneration;storyIdentity='';if(narration)setImmediate(()=>{if(generation===storyGeneration)stopNarration();});return;
   }
   const d={scene,id:p.add(fields.OriginalId).readS32(),model,teller,content:str(p.add(fields.Content).readPointer()),voice:currentVoice,source};
-  if(model!=='단테'&&teller!=='단테'&&(model||teller)){
+  if(!isDante&&(model||teller)){
    const selected=chooseStoryRow(null,d);
    storySelectedVoice=selected&&selected.voice?{voice:selected.voice,file:selected.file}:null;
    cancelAutoResume();const generation=++storyGeneration;storyIdentity='';if(narration)setImmediate(()=>{if(generation===storyGeneration)stopNarration();});return;
